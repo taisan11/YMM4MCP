@@ -1,0 +1,44 @@
+<Project>
+  <Target Name="CheckYmm4Path" BeforeTargets="ResolveAssemblyReferences">
+    <Error Condition="!Exists('$(YMM4_PATH)/YukkuriMovieMaker.Plugin.dll')"
+           Text="Set YMM4_PATH to the extracted YMM4 4.58.0.0 (or newer) directory." />
+  </Target>
+
+  <Target Name="MakeZipPackage" AfterTargets="Publish">
+    <PropertyGroup>
+      <PackageRoot>$(IntermediateOutputPath)ymme</PackageRoot>
+      <PackageFolder>$(PackageRoot)/$(AssemblyName)</PackageFolder>
+      <PackageOutput>$(MSBuildThisFileDirectory)../publish</PackageOutput>
+    </PropertyGroup>
+
+    <MSBuild Projects="../YMM4MCP.Server/YMM4MCP.Server.csproj" Targets="GetServerFiles"
+             RemoveProperties="TargetFramework;RuntimeIdentifier;SelfContained">
+      <Output TaskParameter="TargetOutputs" ItemName="ServerFiles" />
+    </MSBuild>
+    <ItemGroup>
+      <ServerAssemblies Include="@(ServerFiles)" Condition="'%(ServerFiles.Extension)' == '.dll'" />
+      <ServerNotices Include="@(ServerFiles)" Condition="'%(ServerFiles.Extension)' == '.txt'" />
+      <ThirdPartyNotices Include="$(MSBuildThisFileDirectory)../licenses/*.txt" />
+    </ItemGroup>
+
+    <RemoveDir Directories="$(PackageRoot)" />
+    <MakeDir Directories="$(PackageFolder);$(PackageOutput)" />
+    <Copy SourceFiles="$(PublishDir)$(AssemblyName).dll;$(MSBuildThisFileDirectory)../README.md"
+          DestinationFolder="$(PackageFolder)" />
+    <Copy SourceFiles="@(ServerAssemblies)"
+          DestinationFiles="@(ServerAssemblies->'$(PackageFolder)/server/%(Filename).dependency')" />
+    <Copy SourceFiles="@(ServerNotices)" DestinationFolder="$(PackageFolder)/server" />
+    <Copy SourceFiles="@(ThirdPartyNotices)" DestinationFolder="$(PackageFolder)/licenses" />
+    <ZipDirectory SourceDirectory="$(PackageRoot)"
+                  DestinationFile="$(PackageOutput)/$(AssemblyName).v.$(Version).ymme" Overwrite="true" />
+    <Message Text="Zip package created at: $(PackageOutput)/$(AssemblyName).v.$(Version).ymme" Importance="high" />
+
+    <RemoveDir Directories="$(YMM4_PATH)/user/plugin/$(AssemblyName)" Condition="'$(DeployToYmm4)' == 'true'" />
+    <ItemGroup Condition="'$(DeployToYmm4)' == 'true'">
+      <PackageFiles Include="$(PackageFolder)/**/*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(PackageFiles)"
+          DestinationFiles="@(PackageFiles->'$(YMM4_PATH)/user/plugin/$(AssemblyName)/%(RecursiveDir)%(Filename)%(Extension)')"
+          Condition="'$(DeployToYmm4)' == 'true'" />
+  </Target>
+</Project>
