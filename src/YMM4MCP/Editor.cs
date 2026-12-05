@@ -90,27 +90,6 @@ internal sealed class Editor
                     throw new InvalidOperationException("The YMM4 seek command is not available.");
                 CommandRegistry.Execute(command, frame, Owner);
                 return new { requestedFrame = frame };
-            case "add_text":
-                var start = args.GetProperty("frame").GetInt32();
-                var layer = args.GetProperty("layer").GetInt32();
-                var length = args.GetProperty("length").GetInt32();
-                if (start < 0 || layer is < 0 or > Timeline.LayerLimit || length < 1 || start > int.MaxValue - length)
-                    throw new ArgumentException("Use a non-negative frame, a valid layer and a positive duration within the timeline frame range.");
-                var added = new TextItem { Text = ReadText(args), Length = length };
-                if (!active.TryAddItems([added], start, layer, isItemSelectionEnabled: false))
-                    throw new InvalidOperationException("YMM4 could not find a free layer at the requested frame.");
-                info.UndoRedoManager.Record();
-                return DescribeItem(added);
-            case "update_text":
-                var updated = FindTextItem(active, args);
-                updated.Text = ReadText(args);
-                info.UndoRedoManager.Record();
-                return DescribeItem(updated);
-            case "delete_text":
-                var deleted = FindTextItem(active, args);
-                active.DeleteItems([deleted]);
-                info.UndoRedoManager.Record();
-                return new { itemId = GetId(deleted), deleted = true };
             default:
                 throw new ArgumentException("Unknown editor operation.");
         }
@@ -154,15 +133,6 @@ internal sealed class Editor
         var id = args.GetProperty("itemId").GetGuid();
         return timeline.Items.FirstOrDefault(i => itemIds.TryGetValue(i, out var entry) && entry.Value == id)
             ?? throw new ArgumentException("No item with that ID exists in the selected scene. Run list_items again.");
-    }
-
-    private TextItem FindTextItem(Timeline timeline, JsonElement args)
-    {
-        var item = FindItem(timeline, args);
-        if (item is not TextItem text)
-            throw new ArgumentException("No text item with that ID exists in the active scene. Run list_items again.");
-        EnsureUnlocked(text);
-        return text;
     }
 
     private static void EnsureUnlocked(IItem item)
@@ -222,12 +192,6 @@ internal sealed class Editor
         {
             File.Delete(path);
         }
-    }
-
-    private static string ReadText(JsonElement args)
-    {
-        var text = args.GetProperty("text").GetString();
-        return text is { Length: <= 4096 } ? text : throw new ArgumentException("text must be a string of at most 4096 characters.");
     }
 
     private sealed record ItemId(Guid Value);

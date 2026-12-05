@@ -74,30 +74,6 @@ internal sealed class EditorTools(Func<string, JsonElement, CancellationToken, T
     public Task<JsonElement> Seek(int frame, CancellationToken cancellationToken) =>
         Call("seek", new { frame }, cancellationToken);
 
-    [McpServerTool(Name = "add_text", Destructive = false, OpenWorld = false)]
-    [Description("Add an undoable text item to the active scene. Returns the actual layer chosen by YMM4.")]
-    public Task<JsonElement> AddText(
-        [Description("Displayed text.")] string text,
-        [Description("Zero-based start frame.")] int frame,
-        [Description("Zero-based preferred layer, 0 through 999.")] int layer,
-        [Description("Positive duration in frames.")] int length,
-        CancellationToken cancellationToken) =>
-        Call("add_text", new { text, frame, layer, length }, cancellationToken);
-
-    [McpServerTool(Name = "update_text", Destructive = true, Idempotent = true, OpenWorld = false)]
-    [Description("Replace text on an unlocked text item in the active scene. The change is undoable.")]
-    public Task<JsonElement> UpdateText(
-        [Description("Item ID returned by list_items or add_text in this YMM4 instance.")] Guid itemId,
-        string text, CancellationToken cancellationToken) =>
-        Call("update_text", new { itemId, text }, cancellationToken);
-
-    [McpServerTool(Name = "delete_text", Destructive = true, OpenWorld = false)]
-    [Description("Delete one unlocked text item from the active scene. The change is undoable.")]
-    public Task<JsonElement> DeleteText(
-        [Description("Item ID returned by list_items or add_text in this YMM4 instance.")] Guid itemId,
-        CancellationToken cancellationToken) =>
-        Call("delete_text", new { itemId }, cancellationToken);
-
     private async Task<JsonElement> Call(string name, object arguments, CancellationToken cancellationToken)
     {
         try

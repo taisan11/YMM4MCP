@@ -57,9 +57,12 @@ $initialized = Send-Mcp 'initialize' @{
 $headers['MCP-Protocol-Version'] = $initialized.protocolVersion
 Send-Mcp 'notifications/initialized' @{}
 $tools = (Send-Mcp 'tools/list' @{}).tools.name
-foreach ($name in 'get_project', 'list_scenes', 'list_items', 'seek', 'add_text', 'update_text', 'delete_text') {
+$expected = 'get_project', 'list_scenes', 'list_items', 'seek', 'get_item', 'list_item_types',
+    'get_item_template', 'add_item', 'update_item', 'delete_item', 'get_preview_screenshot'
+foreach ($name in $expected) {
     if ($name -notin $tools) { throw "Tool not listed: $name" }
 }
+if ($tools.Count -ne $expected.Count) { throw "Unexpected tools: $($tools -join ', ')" }
 "Listed tools: $($tools -join ', ')"
 
 $project = Invoke-Tool 'get_project'
@@ -67,26 +70,6 @@ $scenes = Invoke-Tool 'list_scenes'
 if (-not $project.version -or $project.activeScene.id -notin $scenes.scenes.id) { throw 'Active scene not found' }
 "Read project in YMM4 $($project.version); $($project.sceneCount) scene(s)"
 
-$added = Invoke-Tool 'add_text' @{ text = 'MCP smoke test'; frame = 5; length = 30; layer = 0 }
-try {
-    if ($added.frame -ne 5 -or $added.length -ne 30) { throw 'Unexpected text item placement' }
-    Invoke-Tool 'update_text' @{ itemId = $added.id; text = 'MCP smoke test edited' } | Out-Null
-    $items = Invoke-Tool 'list_items' @{ sceneId = $project.activeScene.id; limit = 200 }
-    $item = $items.items | Where-Object { $_.id -eq $added.id }
-    if ($item.text -ne 'MCP smoke test edited') { throw 'Edited text not found' }
-
-    Invoke-Tool 'seek' @{ frame = 5 } | Out-Null
-    if ((Invoke-Tool 'get_project').currentFrame -ne 5) { throw 'Unexpected playback position' }
-    'Added, listed, updated and sought to text item'
-} finally {
-    Invoke-Tool 'delete_text' @{ itemId = $added.id } | Out-Null
-}
-if ($added.id -in (Invoke-Tool 'list_items' @{ limit = 200 }).items.id) { throw 'Text item was not removed' }
-'Deleted text item'
-
-foreach ($name in 'get_item', 'list_item_types', 'get_item_template', 'add_item', 'update_item', 'delete_item', 'get_preview_screenshot') {
-    if ($name -notin $tools) { throw "Tool not listed: $name" }
-}
 $types = (Invoke-Tool 'list_item_types').types
 $frame = (Invoke-Tool 'get_project').activeScene.length + 1
 $placement = 0
@@ -96,18 +79,31 @@ foreach ($type in 'TextItem', 'ShapeItem', 'EffectItem', 'GroupItem') {
     $native.Frame = $frame
     $native.Layer = $placement++
     $native.Length = 60
+    if ($type -eq 'TextItem') { $native.Text = 'MCP smoke test' }
     $created = Invoke-Tool 'add_item' @{ item = $native }
     try {
         $before = Invoke-Tool 'get_item' @{ itemId = $created.id }
-        if ($before.item.'$type' -ne $native.'$type' -or $before.item.Frame -ne $frame -or $before.item.Layer -ne $native.Layer) {
+        if ($before.item.'$type' -ne $native.'$type' -or $before.item.Frame -ne $frame -or
+            $before.item.Layer -ne $native.Layer -or $before.item.Length -ne $native.Length) {
             throw "Native $type round-trip changed type or placement"
         }
         $patch = @{ Remark = "MCP edited $type" }
+        if ($type -eq 'TextItem') { $patch.Text = 'MCP smoke test edited' }
         if ($type -eq 'ShapeItem') { $patch.ShapeParameter = @{ Size = @{ Values = @(@{ Value = 220 }) } } }
         $changed = Invoke-Tool 'update_item' @{ itemId = $created.id; patch = $patch }
         $after = (Invoke-Tool 'get_item' @{ itemId = $created.id }).item
         if ($changed.id -ne $created.id -or $after.Remark -ne $patch.Remark -or $after.'$type' -ne $native.'$type') {
             throw "Native $type update changed ID or type, or did not apply the patch"
+        }
+        if ($type -eq 'TextItem') {
+            $items = Invoke-Tool 'list_items' @{ sceneId = $project.activeScene.id; limit = 200 }
+            $item = $items.items | Where-Object { $_.id -eq $created.id }
+            if ($before.item.Text -ne $native.Text -or $after.Text -ne $patch.Text -or $item.text -ne $patch.Text) {
+                throw 'Native text body not found'
+            }
+            Invoke-Tool 'seek' @{ frame = $frame } | Out-Null
+            if ((Invoke-Tool 'get_project').currentFrame -ne $frame) { throw 'Unexpected playback position' }
+            'Added, listed, updated and sought to text item using generic tools'
         }
         if ($type -eq 'ShapeItem') {
             if ($after.ShapeParameter.Size.Values[0].Value -ne 220 -or
@@ -127,7 +123,9 @@ foreach ($type in 'TextItem', 'ShapeItem', 'EffectItem', 'GroupItem') {
         }
         "Round-tripped and patched native $type JSON"
     } finally {
-        Invoke-Tool 'delete_item' @{ itemId = $created.id } | Out-Null
+        $deleted = Invoke-Tool 'delete_item' @{ itemId = $created.id }
+        if (-not $deleted.deleted -or $deleted.itemId -ne $created.id -or
+            $created.id -in (Invoke-Tool 'list_items' @{ limit = 200 }).items.id) { throw "$type was not removed" }
     }
 }
 
