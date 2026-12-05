@@ -42,9 +42,12 @@ internal static class ItemJson
         Converters = { new StringEnumConverter(), new PluginTypeConverter() }
     };
 
-    public static JsonElement Write(IItem item)
+    public static IEnumerable<Type> GetParameterTypes() =>
+        ParameterContracts.Skip(3).SelectMany(YukkuriMovieMaker.Plugin.PluginLoader.GetDerivedTypesOf).Distinct();
+
+    public static JsonElement Write<T>(T value)
     {
-        using var document = JsonDocument.Parse(NativeJson.GetJsonText<IItem[]>([item]));
+        using var document = JsonDocument.Parse(NativeJson.GetJsonText<T[]>([value]));
         return document.RootElement[0].Clone();
     }
 

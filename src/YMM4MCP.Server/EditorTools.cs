@@ -32,14 +32,32 @@ internal sealed class EditorTools(Func<string, JsonElement, CancellationToken, T
         Call("get_item", new { itemId, sceneId }, cancellationToken);
 
     [McpServerTool(Name = "list_item_types", ReadOnly = true, Destructive = false, OpenWorld = false)]
-    [Description("List built-in YMM4 timeline item types and their native JSON type identifiers.")]
+    [Description("List constructible YMM4 timeline item types and their native JSON type identifiers.")]
     public Task<JsonElement> ListItemTypes(CancellationToken cancellationToken) =>
         Call("list_item_types", new { }, cancellationToken);
 
     [McpServerTool(Name = "get_item_template", ReadOnly = true, Destructive = false, OpenWorld = false)]
-    [Description("Get default native JSON for a built-in item. Pass the name returned by list_item_types, e.g. ShapeItem.")]
+    [Description("Get default native JSON for an item. Pass its native type identifier from list_item_types or an unambiguous short name, e.g. ShapeItem.")]
     public Task<JsonElement> GetItemTemplate(string type, CancellationToken cancellationToken) =>
         Call("get_item_template", new { type }, cancellationToken);
+
+    [McpServerTool(Name = "list_effect_types", ReadOnly = true, Destructive = false, OpenWorld = false)]
+    [Description("List registered YMM4 video/audio effects, including installed plugin effects, with their native $type, display name and categories.")]
+    public Task<JsonElement> ListEffectTypes(CancellationToken cancellationToken,
+        [Description("Filter to video or audio. Omit for both.")] string? kind = null) =>
+        Call("list_effect_types", new { kind }, cancellationToken);
+
+    [McpServerTool(Name = "get_effect_template", ReadOnly = true, Destructive = false, OpenWorld = false)]
+    [Description("Return the native default JSON for an effect. Use effect inside an item's VideoEffects or AudioEffects array.")]
+    public Task<JsonElement> GetEffectTemplate([Description("Native $type from list_effect_types.")] string type,
+        CancellationToken cancellationToken) =>
+        Call("get_effect_template", new { type }, cancellationToken);
+
+    [McpServerTool(Name = "describe_type", ReadOnly = true, Destructive = false, OpenWorld = false)]
+    [Description("Describe serialized field names, .NET types, animation support and available YMM4 editor metadata for an item, effect or supported parameter type.")]
+    public Task<JsonElement> DescribeType([Description("Native $type or unambiguous short type name, e.g. TextItem or Animation.")] string type,
+        CancellationToken cancellationToken) =>
+        Call("describe_type", new { type }, cancellationToken);
 
     [McpServerTool(Name = "add_item", Destructive = false)]
     [Description("Add an undoable item using its native .ymmp JSON. The requested Frame and Layer must be free. Use get_item_template for defaults.")]

@@ -14,9 +14,6 @@ namespace Ymm4Mcp;
 internal sealed class Editor
 {
     private readonly ConditionalWeakTable<IItem, ItemId> itemIds = new();
-    private static readonly Type[] BuiltInItemTypes = typeof(TextItem).Assembly.GetTypes()
-        .Where(t => t.IsPublic && !t.IsAbstract && typeof(IItem).IsAssignableFrom(t) && t.GetConstructor(Type.EmptyTypes) is not null)
-        .OrderBy(t => t.Name).ToArray();
 
     public TimelineToolInfo? Info { get; set; }
     public Window? Owner { get; set; }
@@ -30,7 +27,7 @@ internal sealed class Editor
         var info = Info ?? throw new InvalidOperationException("No project is available.");
         var active = info.Timeline ?? throw new InvalidOperationException("No active scene is available.");
         var scenes = info.Scenes.Timelines;
-        if (info.AsyncAwaitStatus.IsBusy && name is not ("get_project" or "list_scenes" or "list_items" or "get_item" or "list_item_types"))
+        if (info.AsyncAwaitStatus.IsBusy && name is not ("get_project" or "list_scenes" or "list_items" or "get_item" or "list_item_types" or "list_effect_types" or "describe_type"))
             throw new InvalidOperationException("YMM4 is busy. Try again once the current operation finishes.");
 
         switch (name)
@@ -50,14 +47,15 @@ internal sealed class Editor
                 var itemScene = FindScene(info, active, args);
                 return DescribeJsonItem(itemScene, FindItem(itemScene, args));
             case "list_item_types":
-                return new { types = BuiltInItemTypes.Select(t => new { name = t.Name, type = $"{t.FullName}, {t.Assembly.GetName().Name}" }).ToArray() };
+                return TypeDiscovery.ListItems();
             case "get_item_template":
-                var typeName = args.GetProperty("type").GetString();
-                var itemType = BuiltInItemTypes.FirstOrDefault(t => t.Name == typeName)
-                    ?? throw new ArgumentException("Unknown built-in item type. Run list_item_types.");
-                var template = (IItem)Activator.CreateInstance(itemType)!;
-                template.SetFPS(active.VideoInfo.FPS);
-                return new { item = ItemJson.Write(template) };
+                return TypeDiscovery.ItemTemplate(args.GetProperty("type").GetString()!, active.VideoInfo.FPS);
+            case "list_effect_types":
+                return TypeDiscovery.ListEffects(args.GetProperty("kind").GetString());
+            case "get_effect_template":
+                return TypeDiscovery.EffectTemplate(args.GetProperty("type").GetString()!);
+            case "describe_type":
+                return TypeDiscovery.Describe(args.GetProperty("type").GetString()!);
             case "add_item":
                 var addScene = FindScene(info, active, args);
                 var newItem = ItemJson.Read(args.GetProperty("item"));

@@ -58,7 +58,8 @@ $headers['MCP-Protocol-Version'] = $initialized.protocolVersion
 Send-Mcp 'notifications/initialized' @{}
 $tools = (Send-Mcp 'tools/list' @{}).tools.name
 $expected = 'get_project', 'list_scenes', 'list_items', 'seek', 'get_item', 'list_item_types',
-    'get_item_template', 'add_item', 'update_item', 'delete_item', 'get_preview_screenshot'
+    'get_item_template', 'list_effect_types', 'get_effect_template', 'describe_type', 'add_item',
+    'update_item', 'delete_item', 'get_preview_screenshot'
 foreach ($name in $expected) {
     if ($name -notin $tools) { throw "Tool not listed: $name" }
 }
@@ -71,6 +72,27 @@ if (-not $project.version -or $project.activeScene.id -notin $scenes.scenes.id) 
 "Read project in YMM4 $($project.version); $($project.sceneCount) scene(s)"
 
 $types = (Invoke-Tool 'list_item_types').types
+$effects = (Invoke-Tool 'list_effect_types').types
+$videoEffects = @($effects | Where-Object kind -eq 'video')
+$audioEffects = @((Invoke-Tool 'list_effect_types' @{ kind = 'audio' }).types)
+if (-not $videoEffects.Count -or -not $audioEffects.Count -or @($audioEffects | Where-Object kind -ne 'audio').Count -or
+    $videoEffects.Count + $audioEffects.Count -ne $effects.Count) { throw 'Invalid effect registry or filter' }
+"Discovered $($videoEffects.Count) video and $($audioEffects.Count) audio effects"
+$blur = $videoEffects | Where-Object { $_.'$type' -like '*.GaussianBlurEffect, *' } | Select-Object -First 1
+if (-not $blur.name -or -not $blur.categories) { throw 'Gaussian blur effect metadata missing' }
+$template = Invoke-Tool 'get_effect_template' @{ type = $blur.'$type' }
+$audioTemplate = Invoke-Tool 'get_effect_template' @{ type = $audioEffects[0].'$type' }
+if ($template.kind -ne 'video' -or $template.effect.'$type' -ne $blur.'$type' -or
+    $audioTemplate.kind -ne 'audio' -or $audioTemplate.effect.'$type' -ne $audioEffects[0].'$type') {
+    throw 'Invalid native effect template'
+}
+$description = Invoke-Tool 'describe_type' @{ type = $blur.'$type' }
+$blurField = $description.fields | Where-Object name -eq 'Blur'
+$textDescription = Invoke-Tool 'describe_type' @{ type = 'TextItem' }
+if (-not $blurField.animatable -or $blurField.sliderMin -ne 0 -or $blurField.sliderMax -ne 50 -or
+    -not $blurField.displayName -or 'Text' -notin $textDescription.fields.name -or
+    'Label' -in $textDescription.fields.name) { throw 'Unexpected native field metadata' }
+"Described TextItem and Gaussian blur JSON fields"
 $frame = (Invoke-Tool 'get_project').activeScene.length + 1
 $placement = 0
 foreach ($type in 'TextItem', 'ShapeItem', 'EffectItem', 'GroupItem') {
@@ -109,8 +131,16 @@ foreach ($type in 'TextItem', 'ShapeItem', 'EffectItem', 'GroupItem') {
             if ($after.ShapeParameter.Size.Values[0].Value -ne 220 -or
                 $before.item.ShapeParameter.'$type' -ne $after.ShapeParameter.'$type') { throw 'Shape size patch was not applied' }
             Invoke-Tool 'seek' @{ frame = $frame } | Out-Null
+            $withoutEffect = (Send-Mcp 'tools/call' @{ name = 'get_preview_screenshot'; arguments = @{} }).content[0]
+            $template.effect.Blur.Values[0].Value = 45
+            Invoke-Tool 'update_item' @{ itemId = $created.id; patch = @{ VideoEffects = @($template.effect) } } | Out-Null
+            $applied = (Invoke-Tool 'get_item' @{ itemId = $created.id }).item.VideoEffects[0]
+            if ($applied.'$type' -ne $template.effect.'$type' -or $applied.Blur.Values[0].Value -ne 45) {
+                throw 'Native effect did not round-trip on the shape'
+            }
             $image = (Send-Mcp 'tools/call' @{ name = 'get_preview_screenshot'; arguments = @{} }).content[0]
             if ($image.type -ne 'image' -or $image.mimeType -ne 'image/png') { throw "Expected MCP PNG, got $($image.text)" }
+            if ($image.data -eq $withoutEffect.data) { throw 'Gaussian blur did not change rendered preview' }
             $png = [Convert]::FromBase64String($image.data)
             if ([BitConverter]::ToString($png, 0, 8) -ne '89-50-4E-47-0D-0A-1A-0A') { throw 'Invalid PNG signature' }
             function Read-PngDimension($Offset) {
@@ -120,6 +150,7 @@ foreach ($type in 'TextItem', 'ShapeItem', 'EffectItem', 'GroupItem') {
                 throw 'PNG dimensions do not match the project'
             }
             "Returned image/png from the YMM4 preview ($($png.Length) bytes)"
+            'Applied native Gaussian blur JSON and verified a changed preview'
         }
         "Round-tripped and patched native $type JSON"
     } finally {
