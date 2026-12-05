@@ -47,6 +47,20 @@ try
     if (!string.IsNullOrEmpty((string?)filePath.GetValue(changed)))
         throw new InvalidOperationException("A pronunciation edit must not inherit old audio.");
     Console.WriteLine("Voice metadata edit preserved the generated-file bytes and duration; pronunciation edit did not retain stale audio.");
+
+    var lowercase = Update(new { hatsuon = "lowercase pronunciation patch" });
+    try
+    {
+        if (!Equals(voice.GetProperty("Hatsuon")!.GetValue(lowercase), "lowercase pronunciation patch"))
+            throw new InvalidOperationException("The lowercase JSON key must update Hatsuon.");
+        if (!string.IsNullOrEmpty((string?)filePath.GetValue(lowercase)))
+            throw new InvalidOperationException("The lowercase pronunciation edit inherited stale audio.");
+        Console.WriteLine("Lowercase hatsuon updated pronunciation without reusing stale audio.");
+    }
+    finally
+    {
+        (audioFile.GetValue(lowercase) as IDisposable)?.Dispose();
+    }
 }
 finally
 {

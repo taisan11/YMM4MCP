@@ -58,7 +58,6 @@ internal static class ItemJson
         {
             var input = ReadObject(json);
             var data = original is null ? input : ReadObject(Write(original));
-            var before = original is VoiceItem ? (JObject)data.DeepClone() : null;
             if (original is not null)
             {
                 if (input.TryGetValue("$type", out var type) && !JToken.DeepEquals(type, data["$type"]))
@@ -72,9 +71,8 @@ internal static class ItemJson
             var item = data.ToObject<IItem>(Newtonsoft.Json.JsonSerializer.Create(ReadSettings))
                 ?? throw new ArgumentException("YMM4 item JSON did not contain an item.");
             RestoreCharacter(item);
-            if (original is VoiceItem source && item is VoiceItem replacement &&
-                VoiceRuntime.HasSameSource(before!, data))
-                VoiceRuntime.Copy(source, replacement);
+            if (original is VoiceItem source && item is VoiceItem replacement)
+                VoiceRuntime.CopyIfSourceUnchanged(source, replacement);
             return item;
         }
         catch (Newtonsoft.Json.JsonException exception)
@@ -160,19 +158,20 @@ internal static class ItemJson
         private static readonly FieldInfo CustomVoiceFilePath = typeof(VoiceItem).GetField("customVoiceFilePath", BindingFlags.Instance | BindingFlags.NonPublic)!;
         private static readonly PropertyInfo VoiceLength = typeof(VoiceItem).GetProperty(nameof(VoiceItem.VoiceLength))!;
         private static readonly PropertyInfo IsVoiceChanged = typeof(VoiceItem).GetProperty(nameof(VoiceItem.IsVoiceChanged))!;
-        private static readonly string[] SourceFields =
-        [
-            nameof(VoiceItem.CharacterName), nameof(VoiceItem.Serif), nameof(VoiceItem.Hatsuon),
-            nameof(VoiceItem.VoiceParameter), nameof(VoiceItem.Pronounce), nameof(VoiceItem.VoiceCache)
-        ];
 
-        public static bool HasSameSource(JObject before, JObject after) =>
-            SourceFields.All(name => JToken.DeepEquals(before[name], after[name]));
+        private static bool HasSameSource(VoiceItem source, VoiceItem replacement) =>
+            ReferenceEquals(source.Character, replacement.Character) &&
+            source.CharacterName == replacement.CharacterName &&
+            source.Serif == replacement.Serif &&
+            source.Hatsuon == replacement.Hatsuon &&
+            source.VoiceCache.AsSpan().SequenceEqual(replacement.VoiceCache) &&
+            JsonElement.DeepEquals(Write(source.VoiceParameter), Write(replacement.VoiceParameter)) &&
+            JsonElement.DeepEquals(Write(source.Pronounce), Write(replacement.Pronounce));
 
-        public static void Copy(VoiceItem source, VoiceItem replacement)
+        public static void CopyIfSourceUnchanged(VoiceItem source, VoiceItem replacement)
         {
             var path = source.FilePath;
-            if (!File.Exists(path))
+            if (!File.Exists(path) || !HasSameSource(source, replacement))
                 return;
 
             VoiceLength.SetValue(replacement, source.VoiceLength);
