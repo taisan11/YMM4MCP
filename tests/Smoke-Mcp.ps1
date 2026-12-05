@@ -15,7 +15,7 @@ function Send-Mcp($Method, $Arguments) {
     $request = @{ jsonrpc = '2.0'; method = $Method; params = $Arguments }
     if ($Method -notlike 'notifications/*') { $request.id = $script:requestId }
     $response = Invoke-WebRequest -UseBasicParsing -Method Post -Uri $Endpoint -Headers $headers -TimeoutSec 20 `
-        -ContentType 'application/json' -Body (ConvertTo-Json -InputObject $request -Depth 10 -Compress)
+        -ContentType 'application/json; charset=utf-8' -Body (ConvertTo-Json -InputObject $request -Depth 60 -Compress)
 
     if ($response.StatusCode -eq 202) { return }
     $body = $response.Content
@@ -83,3 +83,57 @@ try {
 }
 if ($added.id -in (Invoke-Tool 'list_items' @{ limit = 200 }).items.id) { throw 'Text item was not removed' }
 'Deleted text item'
+
+foreach ($name in 'get_item', 'list_item_types', 'get_item_template', 'add_item', 'update_item', 'delete_item', 'get_preview_screenshot') {
+    if ($name -notin $tools) { throw "Tool not listed: $name" }
+}
+$types = (Invoke-Tool 'list_item_types').types
+$frame = (Invoke-Tool 'get_project').activeScene.length + 1
+$placement = 0
+foreach ($type in 'TextItem', 'ShapeItem', 'EffectItem', 'GroupItem') {
+    if ($type -notin $types.name) { throw "Item type not listed: $type" }
+    $native = (Invoke-Tool 'get_item_template' @{ type = $type }).item
+    $native.Frame = $frame
+    $native.Layer = $placement++
+    $native.Length = 60
+    $created = Invoke-Tool 'add_item' @{ item = $native }
+    try {
+        $before = Invoke-Tool 'get_item' @{ itemId = $created.id }
+        if ($before.item.'$type' -ne $native.'$type' -or $before.item.Frame -ne $frame -or $before.item.Layer -ne $native.Layer) {
+            throw "Native $type round-trip changed type or placement"
+        }
+        $patch = @{ Remark = "MCP edited $type" }
+        if ($type -eq 'ShapeItem') { $patch.ShapeParameter = @{ Size = @{ Values = @(@{ Value = 220 }) } } }
+        $changed = Invoke-Tool 'update_item' @{ itemId = $created.id; patch = $patch }
+        $after = (Invoke-Tool 'get_item' @{ itemId = $created.id }).item
+        if ($changed.id -ne $created.id -or $after.Remark -ne $patch.Remark -or $after.'$type' -ne $native.'$type') {
+            throw "Native $type update changed ID or type, or did not apply the patch"
+        }
+        if ($type -eq 'ShapeItem') {
+            if ($after.ShapeParameter.Size.Values[0].Value -ne 220 -or
+                $before.item.ShapeParameter.'$type' -ne $after.ShapeParameter.'$type') { throw 'Shape size patch was not applied' }
+            Invoke-Tool 'seek' @{ frame = $frame } | Out-Null
+            $image = (Send-Mcp 'tools/call' @{ name = 'get_preview_screenshot'; arguments = @{} }).content[0]
+            if ($image.type -ne 'image' -or $image.mimeType -ne 'image/png') { throw "Expected MCP PNG, got $($image.text)" }
+            $png = [Convert]::FromBase64String($image.data)
+            if ([BitConverter]::ToString($png, 0, 8) -ne '89-50-4E-47-0D-0A-1A-0A') { throw 'Invalid PNG signature' }
+            function Read-PngDimension($Offset) {
+                [Net.IPAddress]::NetworkToHostOrder([BitConverter]::ToInt32($png, $Offset))
+            }
+            if ((Read-PngDimension 16) -ne $project.activeScene.width -or (Read-PngDimension 20) -ne $project.activeScene.height) {
+                throw 'PNG dimensions do not match the project'
+            }
+            "Returned image/png from the YMM4 preview ($($png.Length) bytes)"
+        }
+        "Round-tripped and patched native $type JSON"
+    } finally {
+        Invoke-Tool 'delete_item' @{ itemId = $created.id } | Out-Null
+    }
+}
+
+$native = @{ '$type' = 'System.Object, System.Private.CoreLib'; Frame = $frame; Length = 60; Layer = 0 }
+$rejected = Send-Mcp 'tools/call' @{ name = 'add_item'; arguments = @{ item = $native } }
+if (-not $rejected.isError -or $rejected.content[0].text -notlike '*Unsupported YMM4 type*') {
+    throw 'An unrelated CLR type was not rejected'
+}
+'Rejected a non-YMM4 JSON type'

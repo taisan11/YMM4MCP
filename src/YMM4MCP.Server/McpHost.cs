@@ -19,7 +19,7 @@ public static class McpHost
         builder.WebHost.ConfigureKestrel(options =>
         {
             options.Listen(IPAddress.Loopback, port);
-            options.Limits.MaxRequestBodySize = 128 * 1024;
+            options.Limits.MaxRequestBodySize = 1024 * 1024;
         });
 
         builder.Services.AddSingleton(invoke);

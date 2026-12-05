@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Text.Json;
 using ModelContextProtocol;
+using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 
 namespace Ymm4Mcp.Server;
@@ -24,6 +25,49 @@ internal sealed class EditorTools(Func<string, JsonElement, CancellationToken, T
         [Description("Zero-based page offset.")] int offset = 0,
         [Description("Maximum number of items, 1 through 200.")] int limit = 50) =>
         Call("list_items", new { sceneId, offset, limit }, cancellationToken);
+
+    [McpServerTool(Name = "get_item", ReadOnly = true, Destructive = false, OpenWorld = false)]
+    [Description("Get a timeline item's native .ymmp JSON, including $type and nested effect and animation settings.")]
+    public Task<JsonElement> GetItem(Guid itemId, CancellationToken cancellationToken, Guid? sceneId = null) =>
+        Call("get_item", new { itemId, sceneId }, cancellationToken);
+
+    [McpServerTool(Name = "list_item_types", ReadOnly = true, Destructive = false, OpenWorld = false)]
+    [Description("List built-in YMM4 timeline item types and their native JSON type identifiers.")]
+    public Task<JsonElement> ListItemTypes(CancellationToken cancellationToken) =>
+        Call("list_item_types", new { }, cancellationToken);
+
+    [McpServerTool(Name = "get_item_template", ReadOnly = true, Destructive = false, OpenWorld = false)]
+    [Description("Get default native JSON for a built-in item. Pass the name returned by list_item_types, e.g. ShapeItem.")]
+    public Task<JsonElement> GetItemTemplate(string type, CancellationToken cancellationToken) =>
+        Call("get_item_template", new { type }, cancellationToken);
+
+    [McpServerTool(Name = "add_item", Destructive = false)]
+    [Description("Add an undoable item using its native .ymmp JSON. The requested Frame and Layer must be free. Use get_item_template for defaults.")]
+    public Task<JsonElement> AddItem(
+        [Description("Native YMM4 item object with $type, not a JSON string.")] JsonElement item,
+        CancellationToken cancellationToken, Guid? sceneId = null) =>
+        Call("add_item", new { item, sceneId }, cancellationToken);
+
+    [McpServerTool(Name = "update_item", Destructive = true)]
+    [Description("Merge native JSON properties into an unlocked item without changing its ID or type. Objects merge; arrays and scalar values replace. Set Frame or Layer to move it. Undoable.")]
+    public Task<JsonElement> UpdateItem(Guid itemId,
+        [Description("Object containing the .ymmp properties to change, e.g. { \"Frame\": 120 }.")] JsonElement patch,
+        CancellationToken cancellationToken, Guid? sceneId = null) =>
+        Call("update_item", new { itemId, patch, sceneId }, cancellationToken);
+
+    [McpServerTool(Name = "delete_item", Destructive = true, OpenWorld = false)]
+    [Description("Delete one unlocked item of any type. The change is undoable.")]
+    public Task<JsonElement> DeleteItem(Guid itemId, CancellationToken cancellationToken, Guid? sceneId = null) =>
+        Call("delete_item", new { itemId, sceneId }, cancellationToken);
+
+    [McpServerTool(Name = "get_preview_screenshot", ReadOnly = true, Destructive = false, OpenWorld = false)]
+    [Description("Render the current YMM4 preview frame as a PNG image (no UI overlays), at project resolution up to 8,294,400 pixels. Pause and use seek first to capture another frame.")]
+    public async Task<CallToolResult> GetPreviewScreenshot(CancellationToken cancellationToken,
+        [Description("Preserve the transparent background when the project has one.")] bool alpha = false)
+    {
+        var png = await Call("get_preview_screenshot", new { alpha }, cancellationToken);
+        return new CallToolResult { Content = [ImageContentBlock.FromBytes(png.GetBytesFromBase64(), "image/png")] };
+    }
 
     [McpServerTool(Name = "seek", Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("Seek the active scene to an exact zero-based frame without snapping.")]

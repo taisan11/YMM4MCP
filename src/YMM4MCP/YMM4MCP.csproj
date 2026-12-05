@@ -11,6 +11,7 @@
     <ProjectReference Include="../YMM4MCP.Server/YMM4MCP.Server.csproj" ReferenceOutputAssembly="false" />
     <Reference Include="YukkuriMovieMaker.Plugin" HintPath="$(YMM4_PATH)/YukkuriMovieMaker.Plugin.dll" Private="false" />
     <Reference Include="YukkuriMovieMaker" HintPath="$(YMM4_PATH)/YukkuriMovieMaker.dll" Private="false" />
+    <Reference Include="Newtonsoft.Json" HintPath="$(YMM4_PATH)/Newtonsoft.Json.dll" Private="false" />
   </ItemGroup>
 
   <Import Project="../../buildprops/Ymm4Plugin.Build.props" />
