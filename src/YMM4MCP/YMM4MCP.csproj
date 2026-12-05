@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <UseWPF>true</UseWPF>
+    <AssemblyName>YMM4MCP</AssemblyName>
+    <RootNamespace>Ymm4Mcp</RootNamespace>
+    <Version>0.1.0</Version>
+    <NeutralLanguage>ja-JP</NeutralLanguage>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../YMM4MCP.Server/YMM4MCP.Server.csproj" ReferenceOutputAssembly="false" />
+    <Reference Include="YukkuriMovieMaker.Plugin" HintPath="$(YMM4_PATH)/YukkuriMovieMaker.Plugin.dll" Private="false" />
+    <Reference Include="YukkuriMovieMaker" HintPath="$(YMM4_PATH)/YukkuriMovieMaker.dll" Private="false" />
+    <Reference Include="Newtonsoft.Json" HintPath="$(YMM4_PATH)/Newtonsoft.Json.dll" Private="false" />
+  </ItemGroup>
+
+  <Import Project="../../buildprops/Ymm4Plugin.Build.props" />
+</Project>

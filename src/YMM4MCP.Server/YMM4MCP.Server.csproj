@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+    <AspNetRuntimeVersion>11.0.0</AspNetRuntimeVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="ModelContextProtocol.AspNetCore" Version="2.4.1" />
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageDownload Include="Microsoft.AspNetCore.App.Runtime.win-x64" Version="[$(AspNetRuntimeVersion)]" />
+  </ItemGroup>
+  <Target Name="GetServerFiles" DependsOnTargets="Build" Returns="@(ServerFiles)">
+    <PropertyGroup>
+      <AspNetPackage>$(NuGetPackageRoot)microsoft.aspnetcore.app.runtime.win-x64/$(AspNetRuntimeVersion)</AspNetPackage>
+    </PropertyGroup>
+    <ItemGroup>
+      <ServerFiles Include="$(TargetDir)*.dll" />
+      <ServerFiles Include="$(AspNetPackage)/runtimes/win-x64/lib/net11.0/*.dll" />
+      <ServerFiles Include="$(AspNetPackage)/LICENSE.txt;$(AspNetPackage)/THIRD-PARTY-NOTICES.TXT" />
+    </ItemGroup>
+  </Target>
+</Project>
