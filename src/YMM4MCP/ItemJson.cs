@@ -5,6 +5,7 @@ using Newtonsoft.Json;
 using Newtonsoft.Json.Converters;
 using Newtonsoft.Json.Linq;
 using Newtonsoft.Json.Serialization;
+using YukkuriMovieMaker.Commons;
 using YukkuriMovieMaker.Plugin.Brush;
 using YukkuriMovieMaker.Plugin.Effects;
 using YukkuriMovieMaker.Plugin.Shape;
@@ -24,7 +25,7 @@ internal static class ItemJson
         typeof(IItem), typeof(IVideoEffect), typeof(IAudioEffect), typeof(IBrushParameter),
         typeof(IShapeParameter), typeof(IAudioSpectrumParameter), typeof(ITransitionParameter),
         typeof(ITachieCharacterParameter), typeof(ITachieFaceParameter), typeof(ITachieItemParameter),
-        typeof(IVoiceParameter)
+        typeof(IVoiceParameter), typeof(IVoicePronounce)
     ];
 
     private static readonly Type[] PluginContracts =
@@ -57,6 +58,7 @@ internal static class ItemJson
         {
             var input = ReadObject(json);
             var data = original is null ? input : ReadObject(Write(original));
+            var before = original is VoiceItem ? (JObject)data.DeepClone() : null;
             if (original is not null)
             {
                 if (input.TryGetValue("$type", out var type) && !JToken.DeepEquals(type, data["$type"]))
@@ -70,6 +72,9 @@ internal static class ItemJson
             var item = data.ToObject<IItem>(Newtonsoft.Json.JsonSerializer.Create(ReadSettings))
                 ?? throw new ArgumentException("YMM4 item JSON did not contain an item.");
             RestoreCharacter(item);
+            if (original is VoiceItem source && item is VoiceItem replacement &&
+                VoiceRuntime.HasSameSource(before!, data))
+                VoiceRuntime.Copy(source, replacement);
             return item;
         }
         catch (Newtonsoft.Json.JsonException exception)
@@ -147,6 +152,50 @@ internal static class ItemJson
             .FirstOrDefault(t => t is { IsAbstract: false, IsInterface: false, ContainsGenericParameters: false }
                 && contracts.Any(c => c.IsAssignableFrom(t)));
         return match ?? throw new JsonSerializationException($"Unsupported YMM4 type '{typeName}, {simpleName}'.");
+    }
+
+    private static class VoiceRuntime
+    {
+        private static readonly FieldInfo VoiceFile = typeof(VoiceItem).GetField("voiceFile", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        private static readonly FieldInfo CustomVoiceFilePath = typeof(VoiceItem).GetField("customVoiceFilePath", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        private static readonly PropertyInfo VoiceLength = typeof(VoiceItem).GetProperty(nameof(VoiceItem.VoiceLength))!;
+        private static readonly PropertyInfo IsVoiceChanged = typeof(VoiceItem).GetProperty(nameof(VoiceItem.IsVoiceChanged))!;
+        private static readonly string[] SourceFields =
+        [
+            nameof(VoiceItem.CharacterName), nameof(VoiceItem.Serif), nameof(VoiceItem.Hatsuon),
+            nameof(VoiceItem.VoiceParameter), nameof(VoiceItem.Pronounce), nameof(VoiceItem.VoiceCache)
+        ];
+
+        public static bool HasSameSource(JObject before, JObject after) =>
+            SourceFields.All(name => JToken.DeepEquals(before[name], after[name]));
+
+        public static void Copy(VoiceItem source, VoiceItem replacement)
+        {
+            var path = source.FilePath;
+            if (!File.Exists(path))
+                return;
+
+            VoiceLength.SetValue(replacement, source.VoiceLength);
+            IsVoiceChanged.SetValue(replacement, source.IsVoiceChanged);
+            if (VoiceFile.GetValue(source) is TemporaryFile)
+            {
+                var copy = new TemporaryFile();
+                try
+                {
+                    File.Copy(path, copy.FullName, overwrite: true);
+                    VoiceFile.SetValue(replacement, copy);
+                }
+                catch
+                {
+                    copy.Dispose();
+                    throw;
+                }
+            }
+            else
+            {
+                CustomVoiceFilePath.SetValue(replacement, path);
+            }
+        }
     }
 
     private sealed class ItemBinder : ISerializationBinder
