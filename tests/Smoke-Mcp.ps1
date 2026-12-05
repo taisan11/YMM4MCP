@@ -126,6 +126,21 @@ foreach ($type in 'TextItem', 'ShapeItem', 'EffectItem', 'GroupItem') {
             Invoke-Tool 'seek' @{ frame = $frame } | Out-Null
             if ((Invoke-Tool 'get_project').currentFrame -ne $frame) { throw 'Unexpected playback position' }
             'Added, listed, updated and sought to text item using generic tools'
+
+            $group = 1 + ((Invoke-Tool 'list_items' @{ limit = 200 }).total)
+            $grouped = Invoke-Tool 'update_item' @{ itemId = $created.id; patch = @{ Group = $group } }
+            $grouped.item.Layer = 1
+            $copy = Invoke-Tool 'add_item' @{ item = $grouped.item }
+            try {
+                if ($copy.item.Group -ne 0 -or
+                    (Invoke-Tool 'get_item' @{ itemId = $created.id }).item.Group -ne $group) {
+                    throw 'Adding a copy must not join or change the source group'
+                }
+                'Adding a grouped item as JSON did not join its source group'
+            } finally {
+                Invoke-Tool 'delete_item' @{ itemId = $copy.id } | Out-Null
+                Invoke-Tool 'update_item' @{ itemId = $created.id; patch = @{ Group = 0 } } | Out-Null
+            }
         }
         if ($type -eq 'ShapeItem') {
             if ($after.ShapeParameter.Size.Values[0].Value -ne 220 -or

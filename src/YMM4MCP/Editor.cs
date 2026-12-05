@@ -59,6 +59,7 @@ internal sealed class Editor
             case "add_item":
                 var addScene = FindScene(info, active, args);
                 var newItem = ItemJson.Read(args.GetProperty("item"));
+                newItem.Group = 0;
                 PlaceItem(addScene, newItem);
                 info.UndoRedoManager.Record();
                 return DescribeJsonItem(addScene, newItem);
